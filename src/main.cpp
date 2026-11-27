@@ -9,9 +9,19 @@
 #define GREEN 512
 #define BLUE 768
 
+#define ADC_MAX_VALUE 4095
+
 #define POT_ADC_CHANNEL ADC_CHANNEL_3
 #define RGB_PIN 48
 #define NUM_LEDS 1
+
+typedef struct
+{
+    uint8_t red;
+    uint8_t green;
+    uint8_t blue;
+} RgbColor;
+
 
 led_strip_handle_t led;
 
@@ -64,12 +74,48 @@ void init_adc()
     );
 }
 
-extern "C" void app_main(void)
-{
-    
-    initRgbLed();
-    init_adc();
 
+QueueHandle_t colorQueue;
+
+RgbColor calculateColor(int potentiometer_value)
+{
+    int colorGradation =
+        (potentiometer_value * 767) / ADC_MAX_VALUE;
+
+    RgbColor color = {};
+
+    switch (colorGradation / 256)
+    {
+        case 0:
+        {
+            color.red = colorGradation;
+            break;
+        }
+
+        case 1:
+        {
+            int value = colorGradation - RED;
+
+            color.red = 255 - value;
+            color.green = value;
+            break;
+        }
+
+        case 2:
+        {
+            int value = colorGradation - GREEN;
+
+            color.green = 255 - value;
+            color.blue = value;
+            break;
+        }
+    }
+
+    return color;
+}
+
+void potentiometerTask(void *pvParameters)
+{
     while (1)
     {
         int potentiometer_value = 0;
@@ -82,32 +128,69 @@ extern "C" void app_main(void)
             )
         );
 
-        int colorGradation = (potentiometer_value * 767) / 4095;
+        RgbColor color = calculateColor(potentiometer_value);
 
-    switch (colorGradation / 256)
+        xQueueOverwrite(colorQueue, &color);
+
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+}
+
+void rgbLedTask(void *pvParameters)
+{
+    RgbColor color = {};
+
+    while (1)
     {
-        case 0:
+        if (xQueueReceive(
+                colorQueue,
+                &color,
+                portMAX_DELAY
+            ) == pdTRUE)
         {
-            int value = colorGradation;
-            ESP_ERROR_CHECK(led_strip_set_pixel(led, 0, value, 0, 0));
-            break;
-        }
+            ESP_ERROR_CHECK(
+                led_strip_set_pixel(
+                    led,
+                    0,
+                    color.red,
+                    color.green,
+                    color.blue
+                )
+            );
 
-        case 1:
-        {
-            int value = colorGradation - RED;
-            ESP_ERROR_CHECK(led_strip_set_pixel(led, 0, 255 - value, value, 0));
-            break;
-        }
-
-        case 2:
-        {
-            int value = colorGradation - GREEN;
-            ESP_ERROR_CHECK(led_strip_set_pixel(led, 0, 0, 255 - value, value));
-            break;
+            ESP_ERROR_CHECK(led_strip_refresh(led));
         }
     }
-    ESP_ERROR_CHECK(led_strip_refresh(led));
-    vTaskDelay(pdMS_TO_TICKS(10));
+}
+
+
+extern "C" void app_main(void)
+{
+    initRgbLed();
+    init_adc();
+
+    colorQueue = xQueueCreate(1, sizeof(RgbColor));
+
+    if (colorQueue == NULL)
+    {
+        ESP_ERROR_CHECK(ESP_ERR_NO_MEM);
     }
+
+    xTaskCreate(
+        potentiometerTask,
+        "potentiometerTask",
+        4096,
+        NULL,
+        5,
+        NULL
+    );
+
+    xTaskCreate(
+        rgbLedTask,
+        "rgbLedTask",
+        4096,
+        NULL,
+        5,
+        NULL
+    );
 }
