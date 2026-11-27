@@ -1,3 +1,7 @@
+#include <stdio.h>
+
+#include "led_strip.h"
+
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -5,31 +9,67 @@
 #include "esp_adc/adc_oneshot.h"
 
 #define POT_ADC_CHANNEL ADC_CHANNEL_3
+#define RGB_PIN 48
+#define NUM_LEDS 1
 
+led_strip_handle_t led;
+
+void initRgbLed()
+{
+    led_strip_config_t strip_config = {};
+
+    strip_config.strip_gpio_num = RGB_PIN;
+    strip_config.max_leds = NUM_LEDS;
+    strip_config.led_model = LED_MODEL_WS2812;
+    strip_config.color_component_format = LED_STRIP_COLOR_COMPONENT_FMT_GRB;
+
+    led_strip_rmt_config_t rmt_config = {};
+
+    rmt_config.clk_src = RMT_CLK_SRC_DEFAULT;
+    rmt_config.resolution_hz = 10 * 1000 * 1000;
+    rmt_config.mem_block_symbols = 64;
+    rmt_config.flags.with_dma = false;
+
+    ESP_ERROR_CHECK(
+        led_strip_new_rmt_device(
+            &strip_config,
+            &rmt_config,
+            &led
+        )
+    );
+}
+
+adc_oneshot_unit_handle_t adc_handle;
 static const char *TAG = "POTENTIOMETER";
+
+void init_adc()
+{
+    adc_oneshot_unit_init_cfg_t init_config = {};
+    init_config.unit_id = ADC_UNIT_1;
+    init_config.clk_src = ADC_RTC_CLK_SRC_DEFAULT;
+    init_config.ulp_mode = ADC_ULP_MODE_DISABLE;
+
+    ESP_ERROR_CHECK(adc_oneshot_new_unit(&init_config, &adc_handle));
+
+    adc_oneshot_chan_cfg_t channel_config = {};
+    channel_config.atten = ADC_ATTEN_DB_12;
+    channel_config.bitwidth = ADC_BITWIDTH_DEFAULT;
+
+    ESP_ERROR_CHECK(
+        adc_oneshot_config_channel(
+            adc_handle,
+            ADC_CHANNEL_3,
+            &channel_config
+        )
+    );
+}
 
 extern "C" void app_main(void)
 {
-adc_oneshot_unit_handle_t adc_handle;
 
-adc_oneshot_unit_init_cfg_t init_config = {};
-init_config.unit_id = ADC_UNIT_1;
-init_config.clk_src = ADC_RTC_CLK_SRC_DEFAULT;
-init_config.ulp_mode = ADC_ULP_MODE_DISABLE;
+void initRgbLed();
+void init_adc();
 
-ESP_ERROR_CHECK(adc_oneshot_new_unit(&init_config, &adc_handle));
-
-adc_oneshot_chan_cfg_t channel_config = {};
-channel_config.atten = ADC_ATTEN_DB_12;
-channel_config.bitwidth = ADC_BITWIDTH_DEFAULT;
-
-ESP_ERROR_CHECK(
-    adc_oneshot_config_channel(
-        adc_handle,
-        ADC_CHANNEL_3,
-        &channel_config
-    )
-);
     while (1)
     {
         int adc_value = 0;
