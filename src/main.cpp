@@ -1,12 +1,13 @@
-#include <stdio.h>
-
 #include "led_strip.h"
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-#include "esp_log.h"
 #include "esp_adc/adc_oneshot.h"
+
+#define RED 256
+#define GREEN 512
+#define BLUE 768
 
 #define POT_ADC_CHANNEL ADC_CHANNEL_3
 #define RGB_PIN 48
@@ -40,7 +41,6 @@ void initRgbLed()
 }
 
 adc_oneshot_unit_handle_t adc_handle;
-static const char *TAG = "POTENTIOMETER";
 
 void init_adc()
 {
@@ -66,24 +66,48 @@ void init_adc()
 
 extern "C" void app_main(void)
 {
-
-void initRgbLed();
-void init_adc();
+    
+    initRgbLed();
+    init_adc();
 
     while (1)
     {
-        int adc_value = 0;
+        int potentiometer_value = 0;
 
         ESP_ERROR_CHECK(
             adc_oneshot_read(
                 adc_handle,
                 POT_ADC_CHANNEL,
-                &adc_value
+                &potentiometer_value
             )
         );
 
-        ESP_LOGI(TAG, "Potentiometer value: %d", adc_value);
+        int colorGradation = (potentiometer_value * 767) / 4095;
 
-        vTaskDelay(pdMS_TO_TICKS(500));
+    switch (colorGradation / 256)
+    {
+        case 0:
+        {
+            int value = colorGradation;
+            ESP_ERROR_CHECK(led_strip_set_pixel(led, 0, value, 0, 0));
+            break;
+        }
+
+        case 1:
+        {
+            int value = colorGradation - RED;
+            ESP_ERROR_CHECK(led_strip_set_pixel(led, 0, 255 - value, value, 0));
+            break;
+        }
+
+        case 2:
+        {
+            int value = colorGradation - GREEN;
+            ESP_ERROR_CHECK(led_strip_set_pixel(led, 0, 0, 255 - value, value));
+            break;
+        }
+    }
+    ESP_ERROR_CHECK(led_strip_refresh(led));
+    vTaskDelay(pdMS_TO_TICKS(10));
     }
 }
