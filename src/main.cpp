@@ -1,56 +1,49 @@
-#include <Arduino.h>
-#include <Adafruit_NeoPixel.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
-#define RGB_PIN 48
-#define POT_PIN 4
+#include "esp_log.h"
+#include "esp_adc/adc_oneshot.h"
 
-#define NUM_LEDS 1
+#define POT_ADC_CHANNEL ADC_CHANNEL_3
 
-#define RED 255
-#define GREEN 510
-#define BLUE 765
+static const char *TAG = "POTENTIOMETER";
 
-Adafruit_NeoPixel led(NUM_LEDS, RGB_PIN, NEO_GRB + NEO_KHZ800);
+extern "C" void app_main(void)
+{
+adc_oneshot_unit_handle_t adc_handle;
 
-void setColor(int red, int green, int blue) {
-  led.setPixelColor(0, led.Color(red, green, blue));
-  led.show();
-}
+adc_oneshot_unit_init_cfg_t init_config = {};
+init_config.unit_id = ADC_UNIT_1;
+init_config.clk_src = ADC_RTC_CLK_SRC_DEFAULT;
+init_config.ulp_mode = ADC_ULP_MODE_DISABLE;
 
-void setup() {
-  Serial.begin(115200);
-  led.begin();
+ESP_ERROR_CHECK(adc_oneshot_new_unit(&init_config, &adc_handle));
 
-  pinMode(POT_PIN, INPUT);
+adc_oneshot_chan_cfg_t channel_config = {};
+channel_config.atten = ADC_ATTEN_DB_12;
+channel_config.bitwidth = ADC_BITWIDTH_DEFAULT;
 
-  setColor(0, 0, 0);
-}
+ESP_ERROR_CHECK(
+    adc_oneshot_config_channel(
+        adc_handle,
+        ADC_CHANNEL_3,
+        &channel_config
+    )
+);
+    while (1)
+    {
+        int adc_value = 0;
 
-void loop() {
-  int potentiometerValue = analogRead(POT_PIN);
+        ESP_ERROR_CHECK(
+            adc_oneshot_read(
+                adc_handle,
+                POT_ADC_CHANNEL,
+                &adc_value
+            )
+        );
 
-  int colorGradation = map(potentiometerValue, 0, 4095, 0, BLUE);
+        ESP_LOGI(TAG, "Potentiometer value: %d", adc_value);
 
-  switch (colorGradation / 256) {
-
-    case 0: {
-      int value = colorGradation;
-      setColor(value, 0, 0);
-      break;
+        vTaskDelay(pdMS_TO_TICKS(500));
     }
-
-    case 1: {
-      int value = colorGradation - RED;
-      setColor(255 - value, value, 0);
-      break;
-    }
-
-    case 2: {
-      int value = colorGradation - GREEN;
-      setColor(0, 255 - value, value);
-      break;
-    }
-  }
-
-  delay(10);
 }
